@@ -1,17 +1,22 @@
 import React, { useState, useEffect, useRef } from 'react';
-import './App.css';
-import { MdSend, MdContentCopy } from "react-icons/md";
+import { MdContentCopy } from "react-icons/md";
 import { FaRegThumbsDown, FaRegThumbsUp } from "react-icons/fa";
 import { BiSolidUpArrowCircle } from "react-icons/bi";
-import { AiOutlineFilePdf } from "react-icons/ai";
+import { AiOutlineFile } from "react-icons/ai";
 import ReactMarkdown from "react-markdown";
+import { FiPaperclip } from "react-icons/fi";
+import './App.css';
+import remarkGfm from "remark-gfm";
+import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
+import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
+
 
 export default function ChatApp() {
   const [messages, setMessages] = useState([]);
   const [inputMessage, setInputMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [pdfUploaded, setPdfUploaded] = useState(false);
-  const [pdfInfo, setPdfInfo] = useState(null);
+  const [fileUploaded, setFileUploaded] = useState(false);
+  const [fileInfo, setFileInfo] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -23,7 +28,7 @@ export default function ChatApp() {
 
   useEffect(() => {
     loadHistory();
-    checkPdfStatus();
+    checkFileStatus();
   }, []);
 
   const loadHistory = async () => {
@@ -36,16 +41,19 @@ export default function ChatApp() {
     }
   };
 
-  const checkPdfStatus = async () => {
+  const checkFileStatus = async () => {
     try {
-      const response = await fetch(`${API_URL}/pdf-status`);
+      const response = await fetch(`${API_URL}/file-status`);
       const data = await response.json();
-      setPdfUploaded(data.uploaded);
+      setFileUploaded(data.uploaded);
       if (data.uploaded) {
-        setPdfInfo({ chunks_count: data.chunks_count });
+        setFileInfo({
+          chunks_count: data.chunks_count,
+          filename: data.filename
+        });
       }
     } catch (error) {
-      console.error('Error checking PDF status:', error);
+      console.error('Error checking file status:', error);
     }
   };
 
@@ -53,8 +61,11 @@ export default function ChatApp() {
     const file = e.target.files[0];
     if (!file) return;
 
-    if (!file.name.endsWith('.pdf')) {
-      alert('Please upload a PDF file');
+    const allowedExtensions = ['pdf', 'doc', 'docx', 'txt', 'csv', 'xlsx', 'xls', 'png', 'jpg', 'jpeg', 'bmp', 'tiff'];
+    const fileExtension = file.name.split('.').pop().toLowerCase();
+
+    if (!allowedExtensions.includes(fileExtension)) {
+      alert('Unsupported file type! Supported: PDF, DOC, DOCX, TXT, CSV, XLSX, PNG, JPG, JPEG, BMP, TIFF');
       return;
     }
 
@@ -64,7 +75,7 @@ export default function ChatApp() {
     formData.append('file', file);
 
     try {
-      const response = await fetch(`${API_URL}/upload-pdf`, {
+      const response = await fetch(`${API_URL}/upload-file`, {
         method: 'POST',
         body: formData
       });
@@ -74,17 +85,17 @@ export default function ChatApp() {
       if (data.error) {
         alert(`Error: ${data.error}`);
       } else {
-        setPdfUploaded(true);
-        setPdfInfo({
+        setFileUploaded(true);
+        setFileInfo({
           filename: data.filename,
-          chunks_count: data.chunks_count
+          chunks_count: data.chunks_count,
+          file_type: data.file_type
         });
-        setMessages([]);
-        alert(`PDF uploaded successfully! ${data.chunks_count} chunks created.`);
+        alert(`${data.file_type} file uploaded successfully! ${data.chunks_count} chunks created.`);
       }
     } catch (error) {
-      console.error('Error uploading PDF:', error);
-      alert('Failed to upload PDF');
+      console.error('Error uploading file:', error);
+      alert('Failed to upload file');
     } finally {
       setIsUploading(false);
       e.target.value = '';
@@ -92,7 +103,8 @@ export default function ChatApp() {
   };
 
   const handleKeyPress = (e) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
       sendMessage();
     }
   };
@@ -100,11 +112,6 @@ export default function ChatApp() {
   const sendMessage = async () => {
     const message = inputMessage.trim();
     if (!message || isLoading) return;
-
-    if (!pdfUploaded) {
-      alert('Please upload a PDF document first!');
-      return;
-    }
 
     setInputMessage('');
     setIsLoading(true);
@@ -121,17 +128,18 @@ export default function ChatApp() {
       });
 
       const data = await response.json();
-      setMessages(prev => [...prev, { 
-        role: 'assistant', 
+      setMessages(prev => [...prev, {
+        role: 'assistant',
         content: data.content,
-        source: data.source 
+        source: data.source,
+        context_chunks: data.context_chunks
       }]);
 
     } catch (error) {
       console.error('Error:', error);
-      setMessages(prev => [...prev, { 
-        role: 'assistant', 
-        content: 'Sorry, there was an error processing your message.' 
+      setMessages(prev => [...prev, {
+        role: 'assistant',
+        content: 'Sorry, there was an error processing your message.'
       }]);
     } finally {
       setIsLoading(false);
@@ -149,144 +157,163 @@ export default function ChatApp() {
     }
   };
 
-  const clearPdf = async () => {
-    if (!window.confirm('Remove uploaded PDF and clear all data?')) return;
+  const clearFile = async () => {
+    if (!window.confirm('Remove uploaded file?')) return;
 
     try {
-      await fetch(`${API_URL}/clear-pdf`, { method: 'POST' });
-      setPdfUploaded(false);
-      setPdfInfo(null);
-      setMessages([]);
+      await fetch(`${API_URL}/clear-file`, { method: 'POST' });
+      setFileUploaded(false);
+      setFileInfo(null);
     } catch (error) {
-      console.error('Error clearing PDF:', error);
+      console.error('Error clearing file:', error);
     }
   };
 
   const copyToClipboard = (text) => {
     navigator.clipboard.writeText(text);
-    alert('Copied to clipboard!');
   };
 
   return (
-    <div>
-      <h2 className='name'>RAG Edition</h2>
-      
-      {/* PDF Upload Section */}
-      <div style={{ 
-        padding: '10px 100px', 
-        backgroundColor: '#f0f0f0', 
-        marginBottom: '10px',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center'
-      }}>
-        <div>
-          {pdfUploaded ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <AiOutlineFilePdf size={24} color="green" />
-              <span style={{ color: 'green' }}>
-                PDF Loaded ({pdfInfo?.chunks_count} chunks)
-              </span>
-              <button 
-                onClick={clearPdf}
-                style={{ 
-                  padding: '5px 10px', 
-                  backgroundColor: '#ff4444', 
-                  color: 'white', 
-                  border: 'none', 
-                  borderRadius: '4px',
-                  cursor: 'pointer'
-                }}
-              >
-                Remove PDF
-              </button>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <AiOutlineFilePdf size={24} color="gray" />
-              <span>No PDF uploaded</span>
-            </div>
-          )}
-        </div>
-        
-        <div>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".pdf"
-            onChange={handleFileUpload}
-            style={{ display: 'none' }}
-          />
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isUploading}
-            style={{
-              padding: '8px 16px',
-              backgroundColor: '#4CAF50',
-              color: 'white',
-              border: 'none',
-              borderRadius: '4px',
-              cursor: isUploading ? 'not-allowed' : 'pointer',
-              opacity: isUploading ? 0.6 : 1
-            }}
-          >
-            {isUploading ? 'Uploading...' : 'Upload PDF'}
-          </button>
+    <div className="app-container">
+      {/* Top Header */}
+      <div className="top-header">
+        <div className="header-logo">
+          <AiOutlineFile size={24} color="gray" />
+          <span className="app-title">RagGPT</span>
         </div>
       </div>
-      
-      <div className='content' style={{ 
-        height: 'calc(100vh - 250px)', 
-        overflowY: 'auto', 
-        padding: '10px 100px 100px 100px', 
-        marginBottom: '10px' 
-      }}>
-        {!pdfUploaded && messages.length === 0 && (
-          <div style={{ textAlign: 'center', padding: '50px', color: '#666' }}>
-            <AiOutlineFilePdf size={64} color="#ccc" />
-            <h3>Upload a PDF to get started</h3>
-            <p>Once uploaded, you can ask questions about the document content</p>
+
+      {/* Chat Messages */}
+      <div className="chat-messages">
+        {messages.length === 0 && (
+          <div className="welcome-message">
+            <h3>{fileUploaded ? 'File Loaded - Ready to Chat!' : 'Welcome to RAG Chat'}</h3>
+            <p>
+              {fileUploaded
+                ? 'Ask questions about your uploaded document, or chat about anything else!'
+                : 'Start chatting or upload a file (PDF, DOC, TXT, CSV, XLSX, Images) to ask questions about it.'}
+            </p>
           </div>
         )}
-        
+
         {messages.map((msg, index) => (
-          <div key={index} style={{ textAlign: msg.role === 'user' ? 'right' : 'left' }}>
-            <div className={`msg-wrap ${msg.role}`}>
-              <div className='msg'>
-                <ReactMarkdown>{msg.content}</ReactMarkdown>
+          <div key={index} className="message-container">
+            <div className="message-wrapper">
+              <div className={`msg ${msg.role}`}>
+                <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          code({ inline, className, children, ...props }) {
+  const match = /language-(\w+)/.exec(className || "");
+
+  return !inline ? (
+    <SyntaxHighlighter
+      style={oneDark}
+      language={match ? match[1] : "text"}
+      PreTag="div"
+      customStyle={{
+        background: "#0b1e3d",
+        borderRadius: "8px",
+        padding: "14px",
+        fontSize: "14px",
+        fontFamily: "JetBrains Mono, Fira Code, Consolas, monospace",
+        margin: "0",
+      }}
+      codeTagProps={{
+        style: {
+          fontFamily: "JetBrains Mono, Fira Code, Consolas, monospace",
+          fontSize: "14px",
+        }
+      }}
+      {...props}
+    >
+      {String(children).replace(/\n$/, "")}
+    </SyntaxHighlighter>
+  ) : (
+    <code className="inline-code" {...props}>
+      {children}
+    </code>
+  );
+},
+        }}
+      >
+        {msg.content}
+      </ReactMarkdown>
               </div>
             </div>
-            <div className='copy' style={{display: msg.role === 'user' ? 'none' : 'flex'}}>
-              <MdContentCopy 
-                size={18} 
-                onClick={() => copyToClipboard(msg.content)}
-                style={{ cursor: 'pointer' }}
-              />
-              <MdSend size={18} />
-              <FaRegThumbsUp style={{ cursor: 'pointer' }} />
-              <FaRegThumbsDown style={{ cursor: 'pointer' }} />
-            </div>
+
+            {msg.role === 'assistant' && (
+              <div className="action-icons">
+                {msg.source === 'document' && (
+                  <span className="source-label">From Document ({msg.context_chunks} sources)</span>
+                )}
+                <MdContentCopy 
+                  size={18} 
+                  onClick={() => copyToClipboard(msg.content)} 
+                  className="icon-hover"
+                />
+                <FaRegThumbsUp className="icon-hover" />
+                <FaRegThumbsDown className="icon-hover" />
+              </div>
+            )}
           </div>
         ))}
-        {isLoading && <div style={{ textAlign: 'center', color: '#666' }}>Loading...</div>}
+
+        {isLoading && <div className="loading-text">Thinking...</div>}
         <div ref={messagesEndRef} />
       </div>
 
-      <div className='inputBox'>
-        <input
-          type="text"
-          value={inputMessage}
-          onChange={(e) => setInputMessage(e.target.value)}
-          onKeyPress={handleKeyPress}
-          placeholder={pdfUploaded ? "Ask about the document..." : "Upload a PDF first..."}
-          disabled={isLoading || !pdfUploaded}
-        />
-        <button 
-          onClick={sendMessage} 
-          disabled={isLoading || !inputMessage.trim() || !pdfUploaded}
-        >
-          <BiSolidUpArrowCircle color={pdfUploaded && inputMessage.trim() ? 'black' : 'gray'}/>
-        </button>
+      {/* File Info Above Input - Fixed Position */}
+      {fileUploaded && (
+        <div className="file-info-container">
+          <div className="file-info-box">
+            <AiOutlineFile size={20} color="green" />
+            <span className="file-info-text">
+              {fileInfo?.filename} ({fileInfo?.chunks_count} chunks)
+            </span>
+            <button onClick={clearFile} className="file-remove-btn">
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Input Box - Fixed Position */}
+      <div className="input-container">
+        <div className="input-box">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.doc,.docx,.txt,.csv,.xlsx,.xls,.png,.jpg,.jpeg,.bmp,.tiff"
+            onChange={handleFileUpload}
+            style={{ display: 'none' }}
+          />
+          
+          <div
+            onClick={() => !isUploading && fileInputRef.current?.click()}
+            className={`paperclip-btn ${isUploading ? 'disabled' : ''}`}
+          >
+            <FiPaperclip color="white" size={20} />
+          </div>
+
+          <input
+            type="text"
+            value={inputMessage}
+            onChange={(e) => setInputMessage(e.target.value)}
+            onKeyPress={handleKeyPress}
+            placeholder={fileUploaded ? "Ask about the document or anything..." : "Ask me anything..."}
+            disabled={isLoading}
+            className="text-input"
+          />
+          
+          <button
+            onClick={sendMessage}
+            disabled={isLoading || !inputMessage.trim()}
+            className="send-btn"
+          >
+            <BiSolidUpArrowCircle color={inputMessage.trim() ? 'black' : 'gray'} />
+          </button>
+        </div>
       </div>
     </div>
   );

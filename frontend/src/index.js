@@ -3,11 +3,13 @@ import ReactDOM from 'react-dom/client';
 import './index.css';
 import ChatApp from './ChatApp';
 import reportWebVitals from './reportWebVitals';
+import YouTubeCaptions from './YouTubeCaptions';
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
   <React.StrictMode>
-    <ChatApp />
+    
+    <YouTubeCaptions/>
   </React.StrictMode>
 );
 

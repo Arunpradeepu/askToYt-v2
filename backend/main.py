@@ -10,7 +10,7 @@ import pickle
 import os
 
 
-# Import libraries with auto-install fallback 
+# Import libraries with MiMo auto-install fallback 
 try:
     import PyPDF2
 except ImportError:
@@ -52,7 +52,7 @@ app.add_middleware(
 
 client = OpenAI(
     base_url="https://openrouter.ai/api/v1",
-    api_key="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",
+    api_key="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",
 )
 
 # Initialize embedding model
@@ -92,7 +92,7 @@ def extract_text_from_txt(file_bytes):
 def extract_text_from_csv(file_bytes):
     """Extract text from CSV file"""
     df = pd.read_csv(io.BytesIO(file_bytes))
-    # Convert dataframe to readable text format
+    # Convert dataframe to readable text free format
     text = "CSV Data:\n\n"
     text += df.to_string(index=False)
     return text
